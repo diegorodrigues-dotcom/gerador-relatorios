@@ -139,23 +139,43 @@ st.markdown("---")
 # 2. CADASTRO DINÂMICO DE AMOSTRAS E MEDIÇÕES
 st.header("2. Cadastro de Amostras (Medições, Fotos e Defeitos)")
 
-c_quant, c_rpm_opt = st.columns([1, 1])
+c_q127, c_q220, c_rpm_opt = st.columns([1, 1, 1])
 
-with c_quant:
-    num_amostras = st.number_input("Quantidade de Amostras", min_value=1, value=1)
+with c_q127:
+    qtd_127v = st.number_input("Qtd. Amostras 127V", min_value=0, value=1, step=1)
+
+with c_q220:
+    qtd_220v = st.number_input("Qtd. Amostras 220V", min_value=0, value=0, step=1)
 
 with c_rpm_opt:
     incluir_rpm = st.selectbox("Equipamento possui medição de RPM?", ["Não", "Sim"]) == "Sim"
 
+# Monta a lista automática de tensões das amostras e o texto resumo
+lista_tensoes_padrao = (["127V"] * int(qtd_127v)) + (["220V"] * int(qtd_220v))
+num_amostras = len(lista_tensoes_padrao)
+
+if num_amostras == 0:
+    st.warning("⚠️ Informe pelo menos 1 amostra em 127V ou 220V para cadastrar os testes.")
+    resumo_qtd_amostras = "0"
+else:
+    detalhes_tensao = []
+    if qtd_127v > 0:
+        detalhes_tensao.append(f"{int(qtd_127v)}x 127V")
+    if qtd_220v > 0:
+        detalhes_tensao.append(f"{int(qtd_220v)}x 220V")
+    resumo_qtd_amostras = f"{num_amostras} ({' / '.join(detalhes_tensao)})"
+    st.info(f"**Total de Amostras Configuradas:** {resumo_qtd_amostras}")
+
 amostras_dados = []
 
-for idx in range(int(num_amostras)):
-    st.markdown(f"## Amostra {idx+1}")
+for idx in range(num_amostras):
+    tensao_sugerida = lista_tensoes_padrao[idx]
+    st.markdown(f"## Amostra {idx+1} ({tensao_sugerida})")
     
     col_a, col_b, col_c = st.columns(3)
     with col_a:
-        sample_id = st.text_input("Modelo", value="", placeholder="Ex: AM 1", key=f"id_{idx}")
-        voltagem_input = st.text_input("Tensão (V)", value="", placeholder="127V / 220V", key=f"volt_{idx}")
+        sample_id = st.text_input("Modelo", value="", placeholder=f"Ex: AM {idx+1}", key=f"id_{idx}")
+        voltagem_input = st.text_input("Tensão (V)", value=tensao_sugerida, placeholder="127V / 220V", key=f"volt_{idx}")
         voltagem_conexao = format_voltagem(voltagem_input)
     with col_b:
         col_p1, col_p2 = st.columns([1, 1])
@@ -165,7 +185,7 @@ for idx in range(int(num_amostras)):
             tensao_partida = st.text_input("Tensão de Partida", value="", placeholder="Ex: 94V", key=f"p_tensao_{idx}")
         
         partida_status = partiu_frio
-        horas_input = st.text_input("Tempo de Teste / Horas", value="", placeholder="Ex: 116", key=f"h_{idx}")
+        horas_input = st.text_input("Tempo de Teste / Horas Líquidas", value="", placeholder="Ex: 116", key=f"h_{idx}")
         horas_ensaio = format_horas(horas_input)
     with col_c:
         defeitos_texto = st.text_area("Lista de Falhas", value="", placeholder="Digite as falhas encontradas...", key=f"def_{idx}", height=80)
@@ -181,7 +201,7 @@ for idx in range(int(num_amostras)):
             )
         with col_imp:
             impacto_falha = st.selectbox(
-                "Impacto no Teste",
+                "Impacto da Falha",
                 ["Nenhum", "Baixo", "Moderado", "Crítico"],
                 key=f"imp_{idx}"
             )
@@ -302,7 +322,7 @@ for idx in range(int(num_amostras)):
 # ----------------------------------------------------
 st.header("3. Opção de Download do Relatório")
 
-if st.button("🚀 GERAR RELATÓRIO WORD (.DOCX)", type="primary", use_container_width=True):
+if st.button("🚀 GERAR RELATÓRIO WORD (.DOCX)", type="primary", use_container_width=True, disabled=(num_amostras == 0)):
     doc = docx.Document()
 
     for section in doc.sections:
@@ -407,7 +427,7 @@ if st.button("🚀 GERAR RELATÓRIO WORD (.DOCX)", type="primary", use_container
         ("Teste realizado por / Notificação", tecnico),
         ("Data", data_ensaio),
         ("Item testado", item_testado),
-        ("Quantidade de Amostras", str(num_amostras)),
+        ("Quantidade de Amostras", resumo_qtd_amostras),
         ("Tempo de vida útil", vida_util_geral),
         ("Objetivo do teste", objetivo),
         ("Critério de aprovação", normas)
@@ -805,9 +825,72 @@ if st.button("🚀 GERAR RELATÓRIO WORD (.DOCX)", type="primary", use_container
         tbl_mat.style = 'Table Grid'
         tbl_mat.alignment = WD_TABLE_ALIGNMENT.CENTER
         
-        headers_mat = ["Categoria da Falha", "Amostras Afetadas", "Total de Ocorrências", "Impacto no Teste"]
+        headers_mat = ["Categoria da Falha", "Amostras Afetadas", "Total de Ocorrências", "Impacto da Falha"]
         for c_i, h_txt in enumerate(headers_mat):
             cell = tbl_mat.rows[0].cells[c_i]
             set_cell_background(cell, "A6A6A6")
             p = cell.paragraphs[0]
-            p.alignment = WD_ALIGN_PARAGRAPH
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(4)
+            p.paragraph_format.space_after = Pt(4)
+            r_h = p.add_run(h_txt)
+            r_h.font.name = 'Arial'
+            r_h.bold = True
+            r_h.font.size = Pt(10.0)
+
+        for row_idx, (cat, info) in enumerate(matriz_agrupada.items()):
+            row = tbl_mat.rows[row_idx + 1]
+            
+            p_cat = row.cells[0].paragraphs[0]
+            p_cat.paragraph_format.space_before = Pt(4)
+            p_cat.paragraph_format.space_after = Pt(4)
+            r_c = p_cat.add_run(cat)
+            r_c.font.name = 'Arial'
+            r_c.font.size = Pt(10.0)
+            
+            p_am = row.cells[1].paragraphs[0]
+            p_am.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_am.paragraph_format.space_before = Pt(4)
+            p_am.paragraph_format.space_after = Pt(4)
+            r_a = p_am.add_run(", ".join(info["amostras"]))
+            r_a.font.name = 'Arial'
+            r_a.font.size = Pt(10.0)
+            
+            p_qtd = row.cells[2].paragraphs[0]
+            p_qtd.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_qtd.paragraph_format.space_before = Pt(4)
+            p_qtd.paragraph_format.space_after = Pt(4)
+            r_q = p_qtd.add_run(str(info["qtd"]))
+            r_q.font.name = 'Arial'
+            r_q.font.size = Pt(10.0)
+            
+            p_imp = row.cells[3].paragraphs[0]
+            p_imp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_imp.paragraph_format.space_before = Pt(4)
+            p_imp.paragraph_format.space_after = Pt(4)
+            r_i = p_imp.add_run(info["impacto"])
+            r_i.font.name = 'Arial'
+            r_i.font.size = Pt(10.0)
+            
+        prevent_table_split(tbl_mat)
+    else:
+        p_no_fail = doc.add_paragraph()
+        p_no_fail.paragraph_format.space_before = Pt(2)
+        p_no_fail.paragraph_format.space_after = Pt(6)
+        r_nf = p_no_fail.add_run("Nenhuma categoria de falha identificada durante os testes das amostras.")
+        r_nf.font.name = 'Arial'
+        r_nf.font.size = Pt(10.0)
+        r_nf.font.italic = True
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+
+    st.success("✅ Relatório Word (.docx) gerado com sucesso!")
+    st.download_button(
+        label="📥 Baixar Documento Word (.docx)",
+        data=buffer,
+        file_name=f"ST {codigo_st if codigo_st else '000'} - Karcher {item_testado if item_testado else 'Relatorio'}.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        use_container_width=True
+    )
